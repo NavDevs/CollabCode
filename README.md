@@ -812,7 +812,7 @@ This project is built as a **College Project** for educational purposes.
 
 ### ⭐ Star this repo if you found it useful!
 
-**[🌐 Try CollabCode Live](https://collabcode-hu9d.onrender.com)**
+**[🌐 Try CollabCode Live](https://collabcode-front-end.onrender.com/)**
 
 Built with ❤️ by **NavDevs**
 
