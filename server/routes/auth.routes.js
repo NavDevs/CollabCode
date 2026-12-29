@@ -3,6 +3,7 @@ const passport = require('passport');
 const jwt = require('jsonwebtoken');
 const { getMe } = require('../controllers/auth.controller');
 const auth = require('../middleware/auth');
+const { isDBConnected } = require('../config/db');
 
 const router = express.Router();
 
@@ -18,10 +19,17 @@ router.get('/me', auth, getMe);
 
 // @route GET /api/auth/google
 // @desc Initiate Google OAuth
-router.get('/google', passport.authenticate('google', { 
-  scope: ['profile', 'email'],
-  session: false
-}));
+router.get('/google', (req, res, next) => {
+  if (!isDBConnected()) {
+    let clientUrl = process.env.CLIENT_URL || '';
+    if (clientUrl.endsWith('/')) clientUrl = clientUrl.slice(0, -1);
+    return res.redirect(`${clientUrl}/login?error=db_unavailable&details=${encodeURIComponent('Database is starting up. Please try again in a few seconds.')}`);
+  }
+  return passport.authenticate('google', {
+    scope: ['profile', 'email'],
+    session: false,
+  })(req, res, next);
+});
 
 // @route GET /api/auth/google/callback
 // @desc Handle Google OAuth callback

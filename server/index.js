@@ -9,7 +9,8 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { Server } = require('socket.io');
 const connectDB = require('./config/db');
-const { connectRedis } = require('./config/redis');
+const { isDBConnected, pingDB } = require('./config/db');
+const { connectRedis, isConnected: isRedisConnected } = require('./config/redis');
 const setupSocket = require('./sockets');
 const passport = require('passport');
 require('./config/passport');
@@ -166,19 +167,16 @@ app.use('/api/proxy/:port', (req, res) => {
 // ═══════════════════════════════════════════════════════════════════════════════
 app.use(express.json({ limit: '5mb' }));
 
-// Health check
-app.get('/api/health', (req, res) => {
+// Health check — also performs a throttled DB ping so uptime monitors keep
+// both Render and MongoDB Atlas active.
+app.get('/api/health', async (req, res) => {
+  const dbOk = isDBConnected() ? await pingDB() : false;
   res.json({
-    status: 'ok',
+    status: dbOk ? 'ok' : 'degraded',
+    db: dbOk ? 'connected' : 'disconnected',
+    redis: isRedisConnected() ? 'connected' : 'disconnected',
+    uptime: Math.floor(process.uptime()),
     timestamp: Date.now(),
-    env: {
-      AUTH_GOOGLE_ID: process.env.AUTH_GOOGLE_ID ? '✅ SET (' + process.env.AUTH_GOOGLE_ID.slice(0, 10) + '...)' : '❌ MISSING',
-      AUTH_GOOGLE_SECRET: process.env.AUTH_GOOGLE_SECRET ? '✅ SET' : '❌ MISSING',
-      CLIENT_URL: process.env.CLIENT_URL || '❌ MISSING',
-      RENDER_EXTERNAL_URL: process.env.RENDER_EXTERNAL_URL || '❌ MISSING',
-      JWT_SECRET: process.env.JWT_SECRET ? '✅ SET' : '❌ MISSING',
-      MONGODB_URI: process.env.MONGODB_URI ? '✅ SET' : '❌ MISSING',
-    }
   });
 });
 
@@ -212,19 +210,16 @@ setupSocket(io);
 // Make io accessible from routes via req.app.get('io')
 app.set('io', io);
 
-// Start server
+// Start server immediately so Render sees the open port even if DB/Redis are waking up
 const PORT = process.env.PORT || 5000;
 
-const start = async () => {
-  await connectDB();
-  await connectRedis();
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`\n🚀 CollabCode server running on port ${PORT}`);
+  console.log(`📡 API: http://localhost:${PORT}/api`);
+  console.log(`🔌 WebSocket: http://localhost:${PORT}`);
+  console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}\n`);
+});
 
-  server.listen(PORT, () => {
-    console.log(`\n🚀 CollabCode server running on port ${PORT}`);
-    console.log(`📡 API: http://localhost:${PORT}/api`);
-    console.log(`🔌 WebSocket: http://localhost:${PORT}`);
-    console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}\n`);
-  });
-};
-
-start();
+// Connect external services in the background (with retry for MongoDB)
+connectDB();
+connectRedis();
